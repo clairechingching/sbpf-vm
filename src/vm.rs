@@ -368,6 +368,8 @@ pub struct EbpfVm<'a, C: ContextObject> {
     /// Debug metadata passed
     #[cfg(feature = "debugger")]
     pub debug_metadata: Option<String>,
+    /// Optional second result of the current syscall.
+    pub(crate) syscall_result_r2: Option<u64>,
 }
 
 impl<'a, C: ContextObject> EbpfVm<'a, C> {
@@ -408,6 +410,7 @@ impl<'a, C: ContextObject> EbpfVm<'a, C> {
             #[cfg(feature = "debugger")]
             debug_metadata: None,
             register_trace: Vec::default(),
+            syscall_result_r2: None,
         }
     }
 
@@ -439,6 +442,7 @@ impl<'a, C: ContextObject> EbpfVm<'a, C> {
         self.previous_instruction_meter = initial_insn_count;
         self.due_insn_count = 0;
         self.program_result = ProgramResult::Ok(0);
+        self.syscall_result_r2 = None;
 
         'execute: loop {
             match *mode {
@@ -499,6 +503,15 @@ impl<'a, C: ContextObject> EbpfVm<'a, C> {
         let mut result = ProgramResult::Ok(0);
         std::mem::swap(&mut result, &mut self.program_result);
         (instruction_count, result)
+    }
+
+    /// Return two values from a syscall, in guest registers r0 and r2.
+    ///
+    /// The Rust interpreter and Parrot copy both values to the guest. The
+    /// classic JIT requires custom code generation to produce the same result.
+    pub fn set_interpreter_syscall_result(&mut self, r0: u64, r2: u64) {
+        self.program_result = ProgramResult::Ok(r0);
+        self.syscall_result_r2 = Some(r2);
     }
 
     /// Invokes a built-in function

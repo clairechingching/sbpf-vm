@@ -626,6 +626,11 @@ impl<'a, 'b, 'c, C: ContextObject> Interpreter<'a, 'b, 'c, C> {
         self.vm.registers[0..6].copy_from_slice(&self.reg[0..6]);
         self.vm.invoke_function(function);
         self.vm.due_insn_count = 0;
+        if let (Some(r2), ProgramResult::Ok(_)) =
+            (self.vm.syscall_result_r2.take(), &self.vm.program_result)
+        {
+            self.reg[2] = r2;
+        }
         &self.vm.program_result
     }
 }

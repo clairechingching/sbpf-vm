@@ -1927,6 +1927,62 @@ fn test_jset_upper_half() {
 // Call Stack
 
 #[test]
+fn test_syscall_returns_two_registers() {
+    use solana_sbpf::{
+        jit::REGISTER_MAP,
+        test_utils::run_program,
+        vm::{EncryptedHostAddressToEbpfVm, ExecutionMode},
+        x86::X86Instruction,
+    };
+
+    fn return_pair(
+        mut vm: EncryptedHostAddressToEbpfVm<TestContextObject>,
+        _: u64,
+        _: u64,
+        _: u64,
+        _: u64,
+        _: u64,
+    ) {
+        // SAFETY: The callback has unique access to the VM.
+        unsafe { vm.with_vm(|vm| vm.set_interpreter_syscall_result(20, 22)) };
+    }
+
+    let mut loader = BuiltinProgram::new_loader(Config::default());
+    loader
+        .register_function(
+            "test_return_pair",
+            (return_pair, |jit| {
+                jit.emit_ins(X86Instruction::load_immediate(REGISTER_MAP[0], 20));
+                jit.emit_ins(X86Instruction::load_immediate(REGISTER_MAP[2], 22));
+            }),
+        )
+        .unwrap();
+    let executable = assemble(
+        "syscall test_return_pair\nadd64 r0, r2\nexit",
+        Arc::new(loader),
+    )
+    .unwrap();
+    executable.verify::<RequisiteVerifier>().unwrap();
+    let check = |mut mode| {
+        let outcome = run_program(
+            &executable,
+            &mut TestContextObject::new(3),
+            Vec::new(),
+            None,
+            &mut mode,
+        );
+        assert_eq!(outcome.instruction_count, 3);
+        assert_eq!(outcome.result.unwrap(), 42);
+    };
+    check(ExecutionMode::Interpreted);
+    executable.jit_compile().unwrap();
+    check(ExecutionMode::Jit);
+    check(ExecutionMode::ParrotInterpreted);
+    executable.parrot_compile().unwrap();
+    check(ExecutionMode::Jit);
+}
+
+#[test]
 fn test_stack1() {
     test_interpreter_and_jit_asm!(
         "

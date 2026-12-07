@@ -116,9 +116,13 @@ fn invoke_syscall<C: ContextObject>(
     // `previous_instruction_meter` with the remainder.
     vm.due_insn_count = vm.previous_instruction_meter.saturating_sub(remaining);
     vm.invoke_function(function);
+    let r2 = vm.syscall_result_r2.take();
     let status = match vm.program_result {
         ProgramResult::Ok(result) => {
             vm.registers[0] = result;
+            if let Some(r2) = r2 {
+                vm.registers[2] = r2;
+            }
             HostCallStatus::Ok
         }
         ProgramResult::Err(_) => HostCallStatus::Failed,
